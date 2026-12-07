@@ -83,6 +83,34 @@ jobs:
             kustomize version
             rancher --version
             git --version'
+      # Every deploy job runs this image (quantasnet/cluster#641): a CRITICAL
+      # with a fixed version fails the build before anything is pushed, and the
+      # fixable HIGHs are listed without failing it. Not HIGH as in wall-words,
+      # because this image is mostly upstream release binaries (kubectl, helm,
+      # helmfile, kustomize, rancher): even their newest releases carry fixable
+      # HIGHs in their Go modules (kubectl v1.37.3 and kustomize v5.8.3 did on
+      # 2026-12-07), which only their next release can fix, so a HIGH gate would
+      # stay red with nothing to do here. A CRITICAL means bump the binary.
+      # The image scanned is the one just built and loaded, so a pull request
+      # is scanned too.
+      - name: List fixable HIGH/CRITICAL
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}-${{ matrix.arch }}
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          vuln-type: os,library
+      - name: Fail on a fixable CRITICAL
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}-${{ matrix.arch }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: CRITICAL
+          vuln-type: os,library
       - name: Push the per-arch tag
         if: github.event_name != 'pull_request'
         env:
@@ -157,14 +185,6 @@ jobs:
             echo "tools=$IMAGE:$TAG" >> "$GITHUB_OUTPUT"
             printf 'tags<<EOF\n%s\n%s\nEOF\n' "$IMAGE:$TAG-runner" "$IMAGE:$promote-runner" >> "$GITHUB_OUTPUT"
           fi
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: Dockerfile.runner
-          platforms: linux/amd64,linux/arm64
-          build-args: TOOLS_IMAGE=${{ steps.t.outputs.tools }}
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.t.outputs.tags }}
       - name: Smoke test (amd64)
         env:
           TOOLS: ${{ steps.t.outputs.tools }}
@@ -178,3 +198,42 @@ jobs:
             kustomize version
             git --version
             test -x /home/runner/run.sh'
+      # The runner variant is the cluster's ARC runner. Same gate as the main
+      # image (CRITICAL fails, HIGH listed), on the amd64 image the smoke test
+      # just loaded, before anything is pushed. Most of it is GitHub's own
+      # actions-runner image.
+      - name: List fixable HIGH/CRITICAL (amd64)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: runner-smoke
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          vuln-type: os,library
+      # The gate skips /home/runner/externals: the Node.js the runner itself
+      # ships, with its own npm. Its cross-spawn 7.0.3 and tar 6.2.1 criticals
+      # (2026-12-07) are in GitHub's actions-runner 2.338.2, the newest release,
+      # so only a new runner release fixes them, which Renovate brings; failing
+      # on them would only stop this image picking up our own fixes. The listing
+      # above still shows them.
+      - name: Fail on a fixable CRITICAL (amd64)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: runner-smoke
+          skip-dirs: /home/runner/externals
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: CRITICAL
+          vuln-type: os,library
+      # Built and pushed only after the amd64 image passed the smoke test and
+      # the scan.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.runner
+          platforms: linux/amd64,linux/arm64
+          build-args: TOOLS_IMAGE=${{ steps.t.outputs.tools }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.t.outputs.tags }}
