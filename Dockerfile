@@ -14,7 +14,7 @@ ARG RANCHER_CLI_VERSION=v2.16.0
 #
 # Installed from the release tarball rather than registry.k8s.io/kustomize,
 # because that image is published amd64-only and would break an arm64 build.
-ARG KUSTOMIZE_VERSION=5.8.1
+ARG KUSTOMIZE_VERSION=5.8.3
 
 FROM registry.k8s.io/kubectl:${KUBECTL_VERSION} AS kubectl
 FROM ghcr.io/helmfile/helmfile:latest AS helmfile

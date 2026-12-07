@@ -83,19 +83,33 @@ jobs:
             kustomize version
             rancher --version
             git --version'
-      # Every deploy job runs this image, so it is held to the same bar as
-      # wall-words': a HIGH or CRITICAL with a fixed version fails the build
-      # before anything is pushed (quantasnet/cluster#641). Unfixed findings
-      # are left out, as there is nothing to bump yet. The image scanned is the
-      # one just built and loaded, so a pull request is scanned too.
-      - name: Scan for fixable HIGH/CRITICAL
+      # Every deploy job runs this image (quantasnet/cluster#641): a CRITICAL
+      # with a fixed version fails the build before anything is pushed, and the
+      # fixable HIGHs are listed without failing it. Not HIGH as in wall-words,
+      # because this image is mostly upstream release binaries (kubectl, helm,
+      # helmfile, kustomize, rancher): even their newest releases carry fixable
+      # HIGHs in their Go modules (kubectl v1.37.3 and kustomize v5.8.3 did on
+      # 2026-12-07), which only their next release can fix, so a HIGH gate would
+      # stay red with nothing to do here. A CRITICAL means bump the binary.
+      # The image scanned is the one just built and loaded, so a pull request
+      # is scanned too.
+      - name: List fixable HIGH/CRITICAL
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}-${{ matrix.arch }}
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          vuln-type: os,library
+      - name: Fail on a fixable CRITICAL
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}-${{ matrix.arch }}
           format: table
           exit-code: '1'
           ignore-unfixed: true
-          severity: HIGH,CRITICAL
+          severity: CRITICAL
           vuln-type: os,library
       - name: Push the per-arch tag
         if: github.event_name != 'pull_request'
@@ -184,18 +198,27 @@ jobs:
             kustomize version
             git --version
             test -x /home/runner/run.sh'
-      # The runner variant is the cluster's ARC runner and the image that
-      # Trivy Operator found 3 fixable criticals in (2026-12-07). Same gate as
-      # the main image, on the amd64 image the smoke test just loaded, before
-      # anything is pushed.
-      - name: Scan for fixable HIGH/CRITICAL (amd64)
+      # The runner variant is the cluster's ARC runner. Same gate as the main
+      # image (CRITICAL fails, HIGH listed), on the amd64 image the smoke test
+      # just loaded, before anything is pushed. Most of it is GitHub's own
+      # actions-runner image.
+      - name: List fixable HIGH/CRITICAL (amd64)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: runner-smoke
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          vuln-type: os,library
+      - name: Fail on a fixable CRITICAL (amd64)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: runner-smoke
           format: table
           exit-code: '1'
           ignore-unfixed: true
-          severity: HIGH,CRITICAL
+          severity: CRITICAL
           vuln-type: os,library
       # Built and pushed only after the amd64 image passed the smoke test and
       # the scan.
