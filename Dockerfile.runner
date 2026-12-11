@@ -10,7 +10,7 @@
 # No RUN steps: a copy-only target stage builds for any platform without QEMU.
 ARG TOOLS_IMAGE=ghcr.io/sharkops-io/k8s-cli-tools:latest
 # renovate: datasource=docker depName=ghcr.io/actions/actions-runner
-ARG RUNNER_VERSION=2.338.2
+ARG RUNNER_VERSION=2.339.0
 
 FROM ${TOOLS_IMAGE} AS tools
 
